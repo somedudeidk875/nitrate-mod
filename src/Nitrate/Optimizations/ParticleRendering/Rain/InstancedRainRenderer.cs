@@ -129,6 +129,6 @@ internal class InstancedRainRenderer : AbstractInstancedParticleRenderer<Particl
             }
         );
 
-        InstanceBuffer?.SetData(Particles, 0, Particles.Length, SetDataOptions.None);
+        InstanceBuffer?.SetData(Particles, 0, Particles.Length, SetDataOptions.Discard);
     }
 }
