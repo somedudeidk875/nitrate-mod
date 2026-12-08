@@ -39,6 +39,8 @@ internal sealed class ChunkSystem : ModSystem
     // Smaller chunks are likely better performance-wise as not as many tiles need to be redrawn.
     internal static int ChunkSize => 20 * 16;
 
+    internal static int ChunkSizeTiles => ChunkSize / 16;
+
     // The number of layers of additional chunks that stay loaded off-screen around the player. Could help improve performance when moving around in one location.
     internal static int ChunkOffscreenBuffer => 1;
 
@@ -287,7 +289,7 @@ internal sealed class ChunkSystem : ModSystem
             }
         );
 
-        // SetDataPointerEXT skips some overhead.
+        //SetDataPointerEXT skips some overhead
         unsafe
         {
             fixed (Color* ptr = &colorBuffer[0])
@@ -307,91 +309,68 @@ internal sealed class ChunkSystem : ModSystem
         }
     }
 
+    //writes the chunk containing (i, j) plus any chunk whose 3-tile merge bleed the change can reach
+    private static int GetAffectedChunkKeys(int i, int j, Span<Point> keys)
+    {
+        var chunkX = (int)Math.Floor(i / (double)ChunkSizeTiles);
+        var chunkY = (int)Math.Floor(j / (double)ChunkSizeTiles);
+
+        var count = 0;
+        keys[count++] = new Point(chunkX, chunkY);
+
+        var localX = ((i % ChunkSizeTiles) + ChunkSizeTiles) % ChunkSizeTiles;
+        var localY = ((j % ChunkSizeTiles) + ChunkSizeTiles) % ChunkSizeTiles;
+
+        if (localX < edge_threshold)
+        {
+            keys[count++] = new Point(chunkX - 1, chunkY);
+        }
+        else if (localX >= ChunkSizeTiles - edge_threshold)
+        {
+            keys[count++] = new Point(chunkX + 1, chunkY);
+        }
+
+        if (localY < edge_threshold)
+        {
+            keys[count++] = new Point(chunkX, chunkY - 1);
+        }
+        else if (localY >= ChunkSizeTiles - edge_threshold)
+        {
+            keys[count++] = new Point(chunkX, chunkY + 1);
+        }
+
+        return count;
+    }
+
+    private static void MarkDirty(ChunkCollection chunkCollection, ReadOnlySpan<Point> keys)
+    {
+        foreach (var chunkKey in keys)
+        {
+            //continue not return
+            if (!chunkCollection.Loaded.ContainsKey(chunkKey))
+            {
+                continue;
+            }
+
+            chunkCollection.NeedsPopulating.Add(chunkKey);
+        }
+    }
+
     private static void TileStateChanged(int i, int j)
     {
-        var chunkX = (int)Math.Floor(i / (ChunkSize / 16.0));
-        var chunkY = (int)Math.Floor(j / (ChunkSize / 16.0));
+        Span<Point> keys = stackalloc Point[3];
+        var count = GetAffectedChunkKeys(i, j, keys);
 
-        List<Point> chunkKeys = new()
-        {
-            new Point(chunkX, chunkY),
-        };
-
-        if (i % ChunkSize < edge_threshold)
-        {
-            chunkKeys.Add(new Point(chunkX - 1, chunkY));
-        }
-        else if (i % ChunkSize > ChunkSize - edge_threshold)
-        {
-            chunkKeys.Add(new Point(chunkX + 1, chunkY));
-        }
-
-        if (j % ChunkSize < edge_threshold)
-        {
-            chunkKeys.Add(new Point(chunkX, chunkY - 1));
-        }
-        else if (j % ChunkSize > ChunkSize - edge_threshold)
-        {
-            chunkKeys.Add(new Point(chunkX, chunkY + 1));
-        }
-
-        foreach (var chunkCollection in new[] { non_solid_tiles, solid_tiles })
-        {
-            foreach (var chunkKey in chunkKeys)
-            {
-                if (!chunkCollection.Loaded.ContainsKey(chunkKey))
-                {
-                    return;
-                }
-
-                if (!chunkCollection.NeedsPopulating.Contains(chunkKey))
-                {
-                    chunkCollection.NeedsPopulating.Add(chunkKey);
-                }
-            }
-        }
+        MarkDirty(non_solid_tiles, keys[..count]);
+        MarkDirty(solid_tiles, keys[..count]);
     }
 
     private static void WallStateChanged(int i, int j)
     {
-        var chunkX = (int)Math.Floor(i / (ChunkSize / 16.0));
-        var chunkY = (int)Math.Floor(j / (ChunkSize / 16.0));
+        Span<Point> keys = stackalloc Point[3];
+        var count = GetAffectedChunkKeys(i, j, keys);
 
-        List<Point> chunkKeys = new()
-        {
-            new Point(chunkX, chunkY),
-        };
-
-        if (i % ChunkSize < edge_threshold)
-        {
-            chunkKeys.Add(new Point(chunkX - 1, chunkY));
-        }
-        else if (i % ChunkSize > ChunkSize - edge_threshold)
-        {
-            chunkKeys.Add(new Point(chunkX + 1, chunkY));
-        }
-
-        if (j % ChunkSize < edge_threshold)
-        {
-            chunkKeys.Add(new Point(chunkX, chunkY - 1));
-        }
-        else if (j % ChunkSize > ChunkSize - edge_threshold)
-        {
-            chunkKeys.Add(new Point(chunkX, chunkY + 1));
-        }
-
-        foreach (var chunkKey in chunkKeys)
-        {
-            if (!walls.Loaded.ContainsKey(chunkKey))
-            {
-                return;
-            }
-
-            if (!walls.NeedsPopulating.Contains(chunkKey))
-            {
-                walls.NeedsPopulating.Add(chunkKey);
-            }
-        }
+        MarkDirty(walls, keys[..count]);
     }
 
     private static void TileVisibilityChanged(DynamicTileVisibilityListener.VisibilityType types)
