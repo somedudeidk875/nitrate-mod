@@ -1663,7 +1663,9 @@ internal static class ModifiedTileDrawing
     public static void DrawLiquidBehindTiles()
     {
         var unscaledPosition = Main.Camera.UnscaledPosition;
-        var vector = Vector2.Zero;
+        //was previously Vector2.zero but this caused liquids drawn by tiles to land 192px up and to the left of the tiles it belongs to
+        //this is the sulphuorous sea thing i believe
+        var vector = new Vector2(Main.drawToScreen ? 0 : Main.offScreenRange);
         Main.instance.TilesRenderer.GetScreenDrawArea(unscaledPosition, vector + (Main.Camera.UnscaledPosition - Main.Camera.ScaledPosition), out var firstTileX, out var lastTileX, out var firstTileY, out var lastTileY);
 
         for (var i = firstTileY; i < lastTileY + 4; i++)
