@@ -17,7 +17,7 @@ namespace Nitrate.API.Rendering;
 ///     execution] of actions) that occurs in
 ///     <see cref="ModSystem.PostUpdateEverything" /> and rendering (drawing of
 ///     the render target), which occurs in a detour targeting
-///     <see cref="Main.DrawProjectiles" /> (in post).
+///     <see cref="Main.DrawDust" /> (in post).
 /// </remarks>
 public static class ActionableRenderTargetSystem
 {
@@ -59,7 +59,8 @@ public static class ActionableRenderTargetSystem
         {
             base.Load();
 
-            On_Main.DrawProjectiles += DrawRenderTargets;
+            //vanilla draws dust in Main.DrawDust
+            On_Main.DrawDust += DrawRenderTargets;
             Main.OnResolutionChanged += TargetsNeedResizing;
         }
 
@@ -67,7 +68,7 @@ public static class ActionableRenderTargetSystem
         {
             base.Unload();
 
-            On_Main.DrawProjectiles -= DrawRenderTargets;
+            On_Main.DrawDust -= DrawRenderTargets;
             Main.OnResolutionChanged -= TargetsNeedResizing;
 
             Main.RunOnMainThread(
@@ -109,7 +110,7 @@ public static class ActionableRenderTargetSystem
             }
         }
 
-        private static void DrawRenderTargets(On_Main.orig_DrawProjectiles orig, Main self)
+        private static void DrawRenderTargets(On_Main.orig_DrawDust orig, Main self)
         {
             orig(self);
 
