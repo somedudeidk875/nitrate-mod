@@ -23,22 +23,27 @@ internal class SceneMetricsParallelismSystem : ModSystem
     /// </summary>
     private class SilentSceneMetrics : SceneMetrics
     {
-        private readonly List<Tuple<int, int, int, bool>> nearbyEffectPendingUpdates = new();
+        //Tuple<> is a class so the old List<Tuple> thing allocated one object per active modded tile
+        //this was done in each of the two below scan loops on every scan and a scan ~every 4th frame
+        //this is part two of the astral biome fix
+        private readonly List<(int X, int Y, int Type, bool Closer)> nearbyEffectPendingUpdates = new(4096);
 
         /// <summary>
         ///     Takes all pending tile updates and processes them.
         /// </summary>
         public void FlushPendingTileUpdates()
         {
-            foreach (var tuple in nearbyEffectPendingUpdates)
+            foreach (var (x, y, type, closer) in nearbyEffectPendingUpdates)
             {
-                TileLoader.NearbyEffects(tuple.Item1, tuple.Item2, tuple.Item3, tuple.Item4);
+                TileLoader.NearbyEffects(x, y, type, closer);
             }
+            nearbyEffectPendingUpdates.Clear();
         }
 
         public new void ScanAndExportToMain(SceneMetricsScanSettings settings)
         {
             Reset();
+            nearbyEffectPendingUpdates.Clear();
             var num = 0;
             var num2 = 0;
             var num3 = 0;
@@ -139,10 +144,9 @@ internal class SceneMetricsParallelismSystem : ModSystem
                             _oreFinderTileLocations.Add(new Point(i, j));
                         }
 
-                        var modTile = TileLoader.GetTile(tile.type);
-                        if (modTile != null)
+                        if (TileLoader.GetTile(tile.type) != null)
                         {
-                            nearbyEffectPendingUpdates.Add(new Tuple<int, int, int, bool>(i, j, tile.type, false));
+                            nearbyEffectPendingUpdates.Add((i, j, tile.type, false));
                         }
                     }
                 }
@@ -278,10 +282,9 @@ internal class SceneMetricsParallelismSystem : ModSystem
                             ActiveMusicBox = MusicLoader.tileToMusic[tile2.type][tile2.frameY];
                         }
 
-                        var modTile = TileLoader.GetTile(tile2.type);
-                        if (modTile != null)
+                        if (TileLoader.GetTile(tile2.type) != null)
                         {
-                            nearbyEffectPendingUpdates.Add(new Tuple<int, int, int, bool>(k, l, tile2.type, true));
+                            nearbyEffectPendingUpdates.Add((k, l, tile2.type, true));
                         }
                     }
                 }
