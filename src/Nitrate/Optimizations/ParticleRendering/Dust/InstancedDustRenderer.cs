@@ -27,6 +27,8 @@ internal sealed class InstancedDustRenderer : AbstractInstancedParticleRenderer<
 
     protected override Lazy<Effect> InstanceParticleRenderer { get; }
 
+    private int liveInstances;
+
     public override void Load()
     {
         base.Load();
@@ -71,6 +73,11 @@ internal sealed class InstancedDustRenderer : AbstractInstancedParticleRenderer<
                     return;
                 }
 
+                if (liveInstances <= 0)
+                {
+                    return;
+                }
+
                 // Instanced render all particles.
                 device.SetVertexBuffers(VertexBuffer, new VertexBufferBinding(InstanceBuffer, 0, 1));
                 device.Indices = IndexBuffer;
@@ -78,7 +85,7 @@ internal sealed class InstancedDustRenderer : AbstractInstancedParticleRenderer<
                 foreach (var pass in InstanceParticleRenderer.Value.CurrentTechnique.Passes)
                 {
                     pass.Apply();
-                    device.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, VertexBuffer.VertexCount, 0, IndexBuffer.IndexCount / 3, Particles.Length);
+                    device.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, VertexBuffer.VertexCount, 0, IndexBuffer.IndexCount / 3, liveInstances);
                 }
             }
         );
@@ -86,9 +93,25 @@ internal sealed class InstancedDustRenderer : AbstractInstancedParticleRenderer<
 
     private void SetInstanceData()
     {
+        //find the last live vanilla dust and only touch the slots up to it
+        //dust slots are allocated from the front so this (usually) exits immediately
+        liveInstances = 0;
+
+        for (var i = Particles.Length - 1; i >= 0; i--)
+        {
+            var dust = Main.dust[i];
+
+            if (dust.active && dust.type < DustID.Count)
+            {
+                liveInstances = i + 1;
+
+                break;
+            }
+        }
+
         FasterParallel.For(
             0,
-            Particles.Length,
+            liveInstances,
             (inclusive, exclusive, _) =>
             {
                 for (var i = inclusive; i < exclusive; i++)
@@ -96,7 +119,7 @@ internal sealed class InstancedDustRenderer : AbstractInstancedParticleRenderer<
                     var dust = Main.dust[i];
 
                     // Something has gone seriously wrong if the atlas is null.
-                    if (dust.type <= DustID.Count && dust.active && ParticleAtlas is not null)
+                    if (dust.type < DustID.Count && dust.active && ParticleAtlas is not null)
                     {
                         float halfWidth = (int)(dust.frame.Width / 2f);
                         float halfHeight = (int)(dust.frame.Height / 2f);
@@ -136,8 +159,12 @@ internal sealed class InstancedDustRenderer : AbstractInstancedParticleRenderer<
                 }
             }
         );
-        InstanceBuffer?.SetData(Particles, 0, Particles.Length, SetDataOptions.None);
-
+        
+        if (liveInstances > 0)
+        {
+            InstanceBuffer?.SetData(Particles, 0, liveInstances, SetDataOptions.Discard);
+        }
+        
         var rectangle = new Rectangle((int)Main.screenPosition.X - 1000, (int)Main.screenPosition.Y - 1050, Main.screenWidth + 2000, Main.screenHeight + 2100);
         Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone, null, Main.Transform);
         for (var i = 0; i < Particles.Length; i++)
