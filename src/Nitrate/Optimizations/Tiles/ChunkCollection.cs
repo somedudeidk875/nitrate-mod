@@ -12,8 +12,8 @@ internal abstract class ChunkCollection
 {
     protected readonly Dictionary<Point, byte> FailedPopulations = new();
 
-    public readonly List<Point> NeedsPopulating = new();
-    protected readonly List<Point> NeedsRePopulating = new();
+    public readonly HashSet<Point> NeedsPopulating = new();
+    protected readonly HashSet<Point> NeedsRePopulating = new();
     public Dictionary<Point, Chunk> Loaded { get; } = new();
 
     public RenderTarget2D? ScreenTarget { get; set; }
@@ -168,8 +168,13 @@ internal abstract class ChunkCollection
             PopulateChunk(key);
         }
 
-        foreach (var key in NeedsPopulating.Except(NeedsRePopulating))
+        foreach (var key in NeedsPopulating)
         {
+            if (NeedsRePopulating.Contains(key))
+            {
+                continue;
+            }
+
             if (!FailedPopulations.TryAdd(key, 6))
             {
                 FailedPopulations[key] = 6;
@@ -177,7 +182,7 @@ internal abstract class ChunkCollection
         }
 
         NeedsPopulating.Clear();
-        NeedsPopulating.AddRange(NeedsRePopulating);
+        NeedsPopulating.UnionWith(NeedsRePopulating);
         NeedsRePopulating.Clear();
     }
 }
