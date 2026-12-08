@@ -46,18 +46,40 @@ public static class FasterParallel
     }
 
     /// <summary>
+    ///     below this many items dispatching to the thread pool and waiting on the 
+    ///     barrier costs more than just running the work on the calling thread
+    /// </summary>    
+    private const int min_items_per_task = 64;
+    /// <summary>
+    ///     how many tasks to create per worker
+    ///     splitting into exactly one range per worker makes the barrier wait for whichever core is slowest
+    ///     (on a CPU with P-cores and E-cores that is always an E-core)
+    ///     and the whole call then takes longer than running serially on a performance core would have
+    ///     handing the pool several smaller ranges per worker lets a fast core simply take more of them
+    /// </summary>
+    private const int tasks_per_worker = 4;
+
+    /// <summary>
     ///     A faster reimplementation of <see cref="FastParallel.For" />.
     /// </summary>
     public static void For(int fromInclusive, int toExclusive, ParallelForAction callback, object? context = null)
     {
         var rangeLength = toExclusive - fromInclusive;
 
-        if (rangeLength == 0)
+        if (rangeLength <= 0)
         {
             return;
         }
 
-        var initialCount = Math.Min(Math.Max(1, Environment.ProcessorCount - 1), rangeLength);
+        if (rangeLength <= min_items_per_task || Environment.ProcessorCount <= 2)
+        {
+            callback(fromInclusive, toExclusive, context);
+
+            return;
+        }
+
+        var workers = Math.Max(1, Environment.ProcessorCount - 1);
+        var initialCount = Math.Clamp(rangeLength / min_items_per_task, 1, workers * tasks_per_worker);
         var rangeLengthPerTask = rangeLength / initialCount;
         var remainder = rangeLength % initialCount;
         CountdownEvent countdownEvent = new(initialCount);
