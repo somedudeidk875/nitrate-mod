@@ -7,10 +7,11 @@ using Nitrate.API.Listeners;
 using Nitrate.API.Tiles;
 using Nitrate.Core;
 using Terraria;
+using Terraria.ModLoader;
 using Terraria.GameContent;
 using Terraria.GameContent.Drawing;
 using Terraria.GameContent.Liquid;
-using Terraria.Graphics.Capture;
+using Terraria.Graphics.Capture;    
 
 namespace Nitrate.Optimizations;
 
@@ -208,7 +209,7 @@ internal sealed class TileChunkCollection : ChunkCollection
             CheckAnimatedPointsTimer = CheckAnimatedPointsDefaultTime;
         }
 
-        if (ContainsTooManyAnimatedPoints)
+        if (ContainsTooManyAnimatedPoints || AnimatedTileRegistry.AnyGlobalTilePreDraw)
         {
             if (SolidLayer)
             {
@@ -275,6 +276,7 @@ internal sealed class TileChunkCollection : ChunkCollection
                     }
                 }
             }
+            DrawGlobalTileOverlays(offscreenRange);
 
             if (SolidLayer)
             {
@@ -293,7 +295,59 @@ internal sealed class TileChunkCollection : ChunkCollection
 
         TimeLogger.DrawTime(SolidLayer ? 0 : 1, stopwatch.Elapsed.TotalMilliseconds);
     }
+    
+    //PopulateChunk draws tiles through DrawSingleTile (vanilla: false)
+    //only the vanilla: true branch runs TileLoader.PreDraw/PostDrawso a baked tile never reaches those hooks at all
+    private void DrawGlobalTileOverlays(Vector2 offscreenRange)
+    {
+        if (!AnimatedTileRegistry.AnyGlobalTilePostDraw)
+        {
+            return;
+        }
 
+        Main.instance.TilesRenderer.GetScreenDrawArea(
+            Main.Camera.UnscaledPosition,
+            offscreenRange + (Main.Camera.UnscaledPosition - Main.Camera.ScaledPosition),
+            out var firstTileX,
+            out var lastTileX,
+            out var firstTileY,
+            out var lastTileY
+        );
+
+        for (var y = firstTileY; y <= lastTileY; y++)
+        {
+            for (var x = firstTileX; x <= lastTileX; x++)
+            {
+                if (!WorldGen.InWorld(x, y, fluff: 2))
+                {
+                    continue;
+                }
+
+                var tile = Framing.GetTileSafely(x, y);
+
+                if (!tile.HasTile)
+                {
+                    continue;
+                }
+
+                //animated tiles went down the vanilla path in the loop above which already ran PreDraw/PostDraw for them
+                //running PostDraw again here would draw the overlay twice
+                if (AnimatedTileRegistry.IsTilePossiblyAnimated(tile.TileType))
+                {
+                    continue;
+                }
+
+                //match PopulateChunk's own test so that each tile's hooks fire exactly once per frame
+                if (Main.instance.TilesRenderer.IsTileDrawLayerSolid(tile.type) != SolidLayer)
+                {
+                    continue;
+                }
+
+                TileLoader.PostDraw(x, y, tile.type, Main.spriteBatch);
+            }
+        }
+    }
+    
     private void TrackTileVisibility(DynamicTileVisibilityListener.VisibilityType types)
     {
         dynamicVisibilityTypes = types;
