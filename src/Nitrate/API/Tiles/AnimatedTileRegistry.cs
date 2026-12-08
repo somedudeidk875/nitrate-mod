@@ -48,6 +48,21 @@ public static class AnimatedTileRegistry
         {
             base.PostSetupContent();
 
+            //GlobalTile hooks apply to every tile type (including plain ones the chunk renderer wants to bake)
+            //the registry never inspected them
+            //TileLoader.PreDraw/PostDraw expand out to GlobalTile and ModTile
+            //this means that a mod drawing through GlobalTile.PostDraw had that drawing dropped for most of the world
+            foreach (var mod in ModLoader.Mods)
+            {
+                foreach (var globalTile in mod.GetContent<GlobalTile>())
+                {
+                    var globalType = globalTile.GetType();
+
+                    AnyGlobalTilePreDraw |= IsMethodOverridden(globalType, nameof(globalTile.PreDraw));
+                    AnyGlobalTilePostDraw |= IsMethodOverridden(globalType, nameof(globalTile.PostDraw));
+                }
+            }
+
             foreach (var tile in TileLoader.tiles)
             {
                 var tileType = tile.GetType();
@@ -59,21 +74,15 @@ public static class AnimatedTileRegistry
                 animated |= IsMethodOverridden(tileType, "get_" + nameof(tile.AnimationFrameHeight));
                 animated |= IsMethodOverridden(tileType, "set_" + nameof(tile.AnimationFrameHeight));
                 animated |= tile.IsDoor;
-                animated |= IsMethodOverridden(tileType, nameof(tile.IsTileDangerous));
-                animated |= IsMethodOverridden(tileType, nameof(tile.IsTileBiomeSightable));
-                animated |= IsMethodOverridden(tileType, nameof(tile.IsTileSpelunkable));
+                //you dont need to draw a tile manually because of these effects
+                //TileChunkCollection.TryGetDynamicLighting already resolves all three anyways
+                //part 1 of astral biome fix
                 animated |= IsMethodOverridden(tileType, nameof(tile.SetSpriteEffects));
                 animated |= IsMethodOverridden(tileType, nameof(tile.SetDrawPositions));
                 animated |= IsMethodOverridden(tileType, nameof(tile.AnimateTile));
                 animated |= IsMethodOverridden(tileType, nameof(tile.AnimateIndividualTile));
                 animated |= IsMethodOverridden(tileType, nameof(tile.DrawEffects));
-                animated |= IsMethodOverridden(tileType, nameof(tile.TileFrame));
-                animated |= IsMethodOverridden(tileType, nameof(tile.RightClick));
-                animated |= IsMethodOverridden(tileType, nameof(tile.MouseOver));
-                animated |= IsMethodOverridden(tileType, nameof(tile.MouseOverFar));
-                animated |= IsMethodOverridden(tileType, nameof(tile.IsLockedChest));
-                animated |= IsMethodOverridden(tileType, nameof(tile.UnlockChest));
-                animated |= IsMethodOverridden(tileType, nameof(tile.LockChest));
+                //these hooks dont change how a tile looks on any frame anyways
 
                 if (!animated)
                 {
@@ -441,6 +450,12 @@ public static class AnimatedTileRegistry
     private static bool[] isTilePossiblyAnimated = [];
     private static bool[] isWallPossiblyAnimated = [];
 
+    //whether any loaded GlobalTile implements GlobalTile.PostDraw
+    public static bool AnyGlobalTilePostDraw { get; private set; }
+    
+    //whether any loaded GlobalTile implements GlobalTile.PreDraw
+    public static bool AnyGlobalTilePreDraw { get; private set; }
+    
     public static void RegisterTile(int tileId, TileAnimatedType type)
     {
         if (!tiles.TryAdd(tileId, type))
